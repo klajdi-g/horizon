@@ -1,0 +1,14 @@
+id = "spatial_gui"
+name = "Spatial GUI"
+version = "0.1.0"
+description = "Shows inventories and containers on a screen floating in the world, with a third-person camera. A port of tastytrash's Spatial GUI (MIT)."
+authors = ["tastytrash (original)"]
+api = "0.2"
+side = "client"
+capabilities = []
+
+[native]
+game = "26.3"
+# The Horizon commit with the `screen_plane` hook (branch `spatial-gui`); build it with Horizon's developer-install.
+horizon = "79638f3816ed3c5f12009bee4c5a4af832ba6ba6"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
