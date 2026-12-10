@@ -4472,6 +4472,7 @@ pub(super) mod tests {
                 .unwrap()
         };
         game.inventory[game.selected] = Some(horizon_client::items::ItemStack {
+            stack_id: horizon_core::provenance::StackId::NONE,
             item: "minecraft:light".into(),
             count: 1,
             damage: 0,
