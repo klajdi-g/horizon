@@ -667,6 +667,7 @@ mod material_animate;
 #[cfg(test)]
 mod material_animation_tests;
 pub mod safe_start;
+pub mod screen_plane;
 pub use hdr::{Calibration as HdrCalibration, Output as HdrOutput};
 pub use output::{DisplayReading, EffectiveOutput, FrameConfiguration, FrameRequest};
 
@@ -2264,6 +2265,8 @@ pub struct Renderer {
     pub hud: HudRenderer,
     /// Vanilla's menu background blur, made on first use.
     menu_blur: Option<crate::menu_blur::MenuBlur>,
+    /// The open screen on a plane in the world (`HudBatch::screen_plane`), made on first use.
+    screen_plane: Option<screen_plane::ScreenPlaneRenderer>,
     /// `post_effect` chains, made on first use.
     post_effects: Option<crate::post_chain::PostEffects>,
     /// Where a screenshot's frame is drawn when the swapchain cannot be read back.
@@ -5394,6 +5397,7 @@ impl Renderer {
             pack_lava_layers: Vec::new(),
             hud,
             menu_blur: None,
+            screen_plane: None,
             post_effects: None,
             readback: readback::Readback::default(),
             info,
@@ -13387,6 +13391,7 @@ impl Renderer {
                 real: false,
                 hand_drawn: !pack_draws_hand,
                 hand_view_proj,
+                world_view_proj: view_proj,
             };
             let onto = (&view_target, &target_texture, generated);
             fg_made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto);
@@ -13454,6 +13459,7 @@ impl Renderer {
             real: true,
             hand_drawn: !pack_draws_hand,
             hand_view_proj,
+            world_view_proj: view_proj,
         };
         self.present_frame(PresentFrame {
             frame,
@@ -14110,16 +14116,61 @@ impl Renderer {
             }
         }
         let blur_at = menu_blur.map_or(0, |_| frame.hud.blur_at);
-        self.hud.draw_range(
-            encoder,
-            hud_target,
-            coverage.as_ref(),
-            self.depth.as_ref().expect(WINDOW_DEPTH),
-            frame.hud,
-            [self.config.width, self.config.height],
-            0..blur_at,
-            timing.as_mut(),
-        );
+        // A native mod's screen plane: the open screen draws into a picture of its own and
+        // shows in the world, after the blur and the HUD before the screen, before the rest.
+        let plane = frame
+            .hud
+            .screen_plane
+            .as_ref()
+            .filter(|p| world && p.is_valid());
+        let len = frame.hud.vertices.len() as u32;
+        let skip = plane
+            .and_then(|p| p.capture.clone())
+            .map_or(len..len, |r| r.start.min(len)..r.end.min(len));
+        let parts = |r: std::ops::Range<u32>| {
+            [
+                r.start..r.end.min(skip.start).max(r.start),
+                r.start.max(skip.end).min(r.end)..r.end,
+            ]
+        };
+        match plane {
+            Some(_) => {
+                let device = &self.device;
+                let format = self.output.frame.overlay_format;
+                let with_coverage = self.hud.coverage();
+                let renderer = self.screen_plane.get_or_insert_with(|| {
+                    screen_plane::ScreenPlaneRenderer::new(device, format, with_coverage)
+                });
+                if !skip.is_empty() {
+                    renderer.capture(
+                        device,
+                        encoder,
+                        &self.hud,
+                        self.depth.as_ref().expect(WINDOW_DEPTH),
+                        frame.hud,
+                        [self.config.width, self.config.height],
+                        skip.clone(),
+                    );
+                }
+            }
+            None => {
+                if let Some(renderer) = &mut self.screen_plane {
+                    renderer.release();
+                }
+            }
+        }
+        for range in parts(0..blur_at) {
+            self.hud.draw_range(
+                encoder,
+                hud_target,
+                coverage.as_ref(),
+                self.depth.as_ref().expect(WINDOW_DEPTH),
+                frame.hud,
+                [self.config.width, self.config.height],
+                range,
+                timing.as_mut(),
+            );
+        }
         if let Some(radius) = menu_blur {
             let format = self.output.frame.overlay_format;
             let device = &self.device;
@@ -14164,6 +14215,7 @@ impl Renderer {
         {
             blur.release();
         }
+        let [before, after] = parts(blur_at..len);
         self.hud.draw_range(
             encoder,
             hud_target,
@@ -14171,7 +14223,31 @@ impl Renderer {
             self.depth.as_ref().expect(WINDOW_DEPTH),
             frame.hud,
             [self.config.width, self.config.height],
-            blur_at..frame.hud.vertices.len() as u32,
+            before,
+            timing.as_mut(),
+        );
+        if let Some(plane) = plane
+            && let Some(renderer) = &mut self.screen_plane
+        {
+            renderer.draw(
+                &self.device,
+                &self.queue,
+                encoder,
+                hud_target,
+                coverage.as_ref(),
+                plane,
+                overlay.world_view_proj,
+                frame.camera,
+            );
+        }
+        self.hud.draw_range(
+            encoder,
+            hud_target,
+            coverage.as_ref(),
+            self.depth.as_ref().expect(WINDOW_DEPTH),
+            frame.hud,
+            [self.config.width, self.config.height],
+            after,
             timing.as_mut(),
         );
         if overlay.real {
@@ -14394,6 +14470,8 @@ struct Overlay {
     hand_drawn: bool,
     /// Camera-relative world to clip space for the hand: its own field of view and the bob.
     hand_view_proj: Mat4,
+    /// Camera-relative world to clip space for the world, without TAA's jitter.
+    world_view_proj: Mat4,
 }
 
 pub(crate) fn world_projection(fov_degrees: f32, aspect: f32, far: f32) -> Mat4 {

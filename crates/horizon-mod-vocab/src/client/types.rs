@@ -1279,6 +1279,118 @@ impl ControllerLookInput {
     }
 }
 
+/// What the native `screen_plane` hook is asked with, once a world frame.
+// no wire: native-only screen placement hook.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ScreenPlaneInput {
+    /// The open screen's id (`ScreenView::id`: `inventory`, `creative`, `paused`, `chat`…), or
+    /// `None` while playing with no screen open. A plane answered with no screen open shows the
+    /// last screen drawn on a plane, frozen (a closing animation).
+    pub screen: Option<&'static str>,
+    /// The type id of the menu the server opened for the screen (`ScreenView::menu`).
+    pub menu: Option<String>,
+    /// Raw pointer motion since the last frame, in the device units the world's mouse look
+    /// turns by (right and down positive), while a plane holds the pointer
+    /// ([`ScreenPlanePointer::Crosshair`]); zero otherwise.
+    pub look: [f64; 2],
+    /// The Mouse Sensitivity option, 0 to 1 (0.5 is the default).
+    pub sensitivity: f32,
+    /// The Invert Mouse X and Y options.
+    pub invert: [bool; 2],
+    /// The window's size in pixels.
+    pub window: [u32; 2],
+    /// Where the window cursor is, in window pixels from the top left; the window's centre
+    /// while a plane holds the pointer or before the cursor first moved.
+    pub cursor: [f64; 2],
+}
+
+impl ScreenPlaneInput {
+    /// The game's sample passed to `screen_plane`.
+    // hidden: the game constructs the call's read-only sample.
+    #[doc(hidden)]
+    pub fn from_game(
+        screen: Option<&'static str>,
+        menu: Option<String>,
+        look: [f64; 2],
+        sensitivity: f32,
+        invert: [bool; 2],
+        window: [u32; 2],
+        cursor: [f64; 2],
+    ) -> Self {
+        Self {
+            screen,
+            menu,
+            look,
+            sensitivity,
+            invert,
+            window,
+            cursor,
+        }
+    }
+}
+
+/// Where the pointer of a screen shown on a plane points from.
+// no wire: native-only screen placement hook.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ScreenPlanePointer {
+    /// The free window cursor: its ray from the camera hits the plane.
+    #[default]
+    Cursor,
+    /// The window's centre (the crosshair): the game holds the pointer as the world does and
+    /// hands its motion to the mod in [`ScreenPlaneInput::look`] to turn the camera with.
+    Crosshair,
+}
+
+/// The open screen drawn on a plane in the world instead of over the window, as the native
+/// `screen_plane` hook answers it. The screen is laid out and drawn at the window's size and
+/// GUI scale as usual, then shown as a textured rectangle (or a cylinder's arc) at `center`,
+/// spanning `2 * right` across and `2 * up` down to up. The pointer is cast from the camera
+/// onto it, so hover, clicks, drags and scrolling hit what the player sees.
+// no wire: native-only screen placement hook.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ScreenPlane {
+    /// The rectangle's centre, in world coordinates.
+    pub center: [f64; 3],
+    /// From the centre to the middle of the right edge, in blocks (half the width).
+    pub right: [f32; 3],
+    /// From the centre to the middle of the top edge, in blocks (half the height).
+    pub up: [f32; 3],
+    /// Bends the rectangle about its vertical axis into this arc of a cylinder, keeping its
+    /// width as the arc's length; positive bends the edges towards `right × up`. 0 is flat.
+    pub arc_degrees: f32,
+    /// Multiplies the screen's pixels, `0xAARRGGBB` (white is unchanged; alpha fades it).
+    pub color: u32,
+    /// A drop shadow of the screen's opaque pixels, drawn first at this world offset from
+    /// the screen, black at `shadow_alpha` (0 to 1; 0 draws none) times `color`'s alpha.
+    pub shadow_offset: [f32; 3],
+    /// The drop shadow's opacity, 0 to 1.
+    pub shadow_alpha: f32,
+    /// Linear filtering of the screen's pixels; nearest when false.
+    pub linear: bool,
+    /// Where the pointer points from.
+    pub pointer: ScreenPlanePointer,
+}
+
+impl ScreenPlane {
+    /// A flat, untinted plane without a shadow, linearly filtered, pointed at with the cursor.
+    pub fn new(center: [f64; 3], right: [f32; 3], up: [f32; 3]) -> Self {
+        Self {
+            center,
+            right,
+            up,
+            arc_degrees: 0.0,
+            color: 0xFFFF_FFFF,
+            shadow_offset: [0.0; 3],
+            shadow_alpha: 0.0,
+            linear: true,
+            pointer: ScreenPlanePointer::Cursor,
+        }
+    }
+}
+
 /// The zoom a native mod asks for (`zoom`): the factor (1 is none), eased through the
 /// field of view like the spyglass when `smooth`, and the scale of mouse turning.
 #[derive(Clone, Copy, Debug, PartialEq)]

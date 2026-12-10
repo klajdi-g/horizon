@@ -2030,6 +2030,9 @@ pub struct HudBatch {
     pub game_time: f32,
     /// Screen's first vertex: the preceding HUD is part of its blurred background.
     pub blur_at: u32,
+    /// The open screen shown on a plane in the world instead of over the window (a native
+    /// mod's `screen_plane`), with its vertices in this batch.
+    pub screen_plane: Option<crate::gfx::screen_plane::ScreenPlaneDraw>,
     /// Player object profiles encountered while painting text this frame.
     pub inline_profiles: Vec<std::sync::Arc<serde_json::Value>>,
     /// The stock HUD's hotbar origin while that layer is drawing and in its post hooks.
@@ -2282,6 +2285,7 @@ impl HudBatch {
             glint_colour: 0,
             game_time: 0.0,
             blur_at: 0,
+            screen_plane: None,
             inline_profiles: Vec::new(),
             stock_hotbar_origin: None,
         }
@@ -2308,6 +2312,7 @@ impl HudBatch {
         self.glint_colour = 0;
         self.game_time = 0.0;
         self.blur_at = 0;
+        self.screen_plane = None;
         self.inline_profiles.clear();
         self.stock_hotbar_origin = None;
     }
@@ -3708,6 +3713,10 @@ pub struct HudRenderer {
     pub zoom: f32,
 }
 impl HudRenderer {
+    /// Whether its pipelines can also write HDR coverage.
+    pub(crate) fn coverage(&self) -> bool {
+        self.coverage
+    }
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -7325,6 +7334,7 @@ texture=wide",
                 glint_colour: 0,
                 game_time: 0.0,
                 blur_at: 0,
+                screen_plane: None,
                 inline_profiles: Vec::new(),
                 stock_hotbar_origin: None,
             };
@@ -7370,6 +7380,7 @@ texture=wide",
             glint_colour: 0,
             game_time: 0.0,
             blur_at: 0,
+            screen_plane: None,
             inline_profiles: Vec::new(),
             stock_hotbar_origin: None,
         };

@@ -1912,6 +1912,8 @@ struct Game<'a> {
     rendered_mobs: std::cell::Cell<usize>,
     /// Whether a native mod requested background blur for this frame (`apply_screen_blur`).
     screen_blur_requested: std::cell::Cell<bool>,
+    /// A native mod's `screen_plane` this frame, and the pointer it casts onto it.
+    screen_plane: screen_plane::ScreenPlaneState,
     /// `ServerChunkCache.lastSpawnState` of each level: its spawnable chunks
     /// and each `MobCategory`'s count.
     spawn_counts: HashMap<Dim, (i32, [i32; 8])>,
@@ -5525,6 +5527,7 @@ impl Game<'_> {
         // Screen.extractBlurredBackground blurs the world and HUD, while the
         // screen's background, widgets, toasts and debug overlay stay sharp.
         batch.blur_at = batch.vertices.len() as u32;
+        let screen_from = batch.blur_at;
         // PackConfirmScreen takes the open screen's place (it comes back once
         // the prompt is answered): the screen under the prompt isn't drawn.
         let screen = if self.server_packs.prompt.is_some() || self.book.is_some() {
@@ -5599,6 +5602,7 @@ impl Game<'_> {
         if !dialog {
             self.draw_screen_with_post_hook(batch);
         }
+        batch.screen_plane = self.screen_plane_draw(screen_from..batch.vertices.len() as u32);
         self.draw_saving_indicator(batch);
         self.draw_every_toast(batch, !show_hud);
         if !dialog && self.server_packs.prompt.is_none() {
@@ -9096,6 +9100,10 @@ impl Game<'_> {
         });
         let _projection_frame = (!title).then(|| self.activate_projection_frame());
         pr.lap("pr_projection");
+        // A native mod's screen plane moves the cursor before the screen draws with it.
+        if !title {
+            self.update_screen_plane(size);
+        }
         // GUI hooks project against this frame's camera, including its bob/spin and FOV.
         let mut hud = self.prepare_frame_hud(size);
         pr.lap("pr_hud");
@@ -9757,6 +9765,7 @@ impl Game<'_> {
                             self.settings.gui_scale_inputs(),
                         );
                         self.cursor = (position.x as f32 / b.scale, position.y as f32 / b.scale);
+                        self.screen_plane_cursor_moved((position.x, position.y));
                     }
                 }
                 WindowEvent::MouseInput {
@@ -11869,6 +11878,7 @@ impl<'a> Game<'a> {
             dynamic_resolution: Default::default(),
             rendered_mobs: Default::default(),
             screen_blur_requested: Default::default(),
+            screen_plane: Default::default(),
             spawn_counts: HashMap::new(),
             spawn_policies: HashMap::new(),
             passages: Default::default(),

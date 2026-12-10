@@ -700,6 +700,19 @@ impl ApplicationHandler for Game<'_> {
             self.last_input = Instant::now();
             return;
         }
+        // A screen plane that holds the pointer hands its motion to the mod.
+        if !self.scripted_run()
+            && self.captured
+            && self.focused
+            && self.keyboard_mouse
+            && self.screen != Screen::Playing
+            && self.screen_plane.grabbed
+            && let DeviceEvent::MouseMotion { delta: (x, y) } = event
+        {
+            self.screen_plane.moved(x, y);
+            self.last_input = Instant::now();
+            return;
+        }
         // A composited view renders offscreen but its keyboard/mouse owner still
         // controls a visible native window. A headless offscreen run never does.
         if self.pending_save.is_none()

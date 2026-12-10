@@ -169,7 +169,7 @@ impl Game<'_> {
         if let Some(owner) = owner {
             self.native_mod_screen = Some(owner.to_owned());
         }
-        let had_grab = self.native_screen_pointer.grab;
+        let had_grab = self.native_screen_pointer.grab || std::mem::take(&mut self.screen_plane.grabbed);
         self.native_screen_pointer.screen_changed(screen);
         if had_grab && !matches!(screen, Screen::Mod | Screen::Playing) {
             // Another screen replaced a grabbing mod screen: it takes a free pointer.
@@ -943,7 +943,7 @@ impl Game<'_> {
     }
 
     /// Only the inventory screen renders a server-opened container.
-    fn screen_menu_name(&self, screen: Screen) -> Option<&str> {
+    pub(in crate::game) fn screen_menu_name(&self, screen: Screen) -> Option<&str> {
         if screen == Screen::Inventory {
             self.remote_menu_type().filter(|menu| !menu.is_empty())
         } else {
